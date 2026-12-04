@@ -1,183 +1,42 @@
 
-import express from "express";
-import mongoose from "mongoose";
+import { createWorker } from "tesseract.js";
 
-import Food from "../models/Food.js";
-import authMiddleware from "../middleware/authMiddleware.js";
-
-const router = express.Router();
-
-// All food routes require login
-router.use(authMiddleware);
-
-// Allowed fields
-const allowedFields = [
-  "name",
-  "category",
-  "quantity",
-  "unit",
-  "purchaseDate",
-  "expiryDate",
-  "storageLocation",
-  "notes",
-  "consumed",
-];
-
-function pickAllowedFields(body) {
-  const result = {};
-
-  for (const field of allowedFields) {
-    if (body[field] !== undefined) {
-      result[field] = body[field];
-    }
+export async function extractTextFromImage(imageFile, onProgress) {
+  if (!imageFile) {
+    throw new Error("No image provided for OCR.");
   }
 
-  return result;
-}
+  let worker;
 
-// GET: only this user's food
-router.get("/", async (req, res) => {
   try {
-    const foods = await Food.find({
-      user: req.user.id,
-    }).sort({ expiryDate: 1 });
+    worker = await createWorker("eng", 1, {
+      logger: (message) => {
+        console.log("OCR:", message);
 
-    res.json({
-      success: true,
-      count: foods.length,
-      data: foods,
-    });
-  } catch (error) {
-    console.error("Fetch foods error:", error.message);
-
-    res.status(500).json({
-      success: false,
-      message: "Could not fetch food items.",
-    });
-  }
-});
-
-// POST: add food
-router.post("/", async (req, res) => {
-  try {
-    const foodData = pickAllowedFields(req.body);
-
-    const food = await Food.create({
-      ...foodData,
-      user: req.user.id,
-    });
-
-    res.status(201).json({
-      success: true,
-      message: "Food item added successfully.",
-      data: food,
-    });
-  } catch (error) {
-    console.error("Add food error:", error.message);
-
-    res.status(400).json({
-      success: false,
-      message: "Could not add food item. Check the entered details.",
-    });
-  }
-});
-
-// PUT: update only this user's food
-router.put("/:id", async (req, res) => {
-  try {
-    if (!mongoose.isValidObjectId(req.params.id)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid food item ID.",
-      });
-    }
-
-    const updates = pickAllowedFields(req.body);
-
-    if (updates.quantity !== undefined) {
-      updates.quantity = Number(updates.quantity);
-
-      if (
-        !Number.isFinite(updates.quantity) ||
-        updates.quantity < 0
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: "Quantity must be zero or greater.",
-        });
-      }
-
-      updates.consumed = updates.quantity === 0;
-    }
-
-    const food = await Food.findOneAndUpdate(
-      {
-        _id: req.params.id,
-        user: req.user.id,
+        if (message.status === "recognizing text") {
+          onProgress?.(Math.round(message.progress * 100));
+        }
       },
-      updates,
-      {
-        new: true,
-        runValidators: true,
-      }
-    );
+    });
 
-    if (!food) {
-      return res.status(404).json({
-        success: false,
-        message: "Food item not found.",
-      });
+    const result = await worker.recognize(imageFile);
+    const extractedText = result.data.text?.trim() || "";
+
+    console.log("OCR extracted text:", extractedText);
+
+    if (!extractedText) {
+      throw new Error(
+        "No text detected. Try a clearer, well-lit image with readable text."
+      );
     }
 
-    res.json({
-      success: true,
-      message: "Food item updated successfully.",
-      data: food,
-    });
+    return extractedText;
   } catch (error) {
-    console.error("Update food error:", error.message);
-
-    res.status(400).json({
-      success: false,
-      message: "Could not update food item.",
-    });
-  }
-});
-
-// DELETE: delete only this user's food
-router.delete("/:id", async (req, res) => {
-  try {
-    if (!mongoose.isValidObjectId(req.params.id)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid food item ID.",
-      });
+    console.error("OCR extraction failed:", error);
+    throw error;
+  } finally {
+    if (worker) {
+      await worker.terminate();
     }
-
-    const food = await Food.findOneAndDelete({
-      _id: req.params.id,
-      user: req.user.id,
-    });
-
-    if (!food) {
-      return res.status(404).json({
-        success: false,
-        message: "Food item not found.",
-      });
-    }
-
-    res.json({
-      success: true,
-      message: "Food item deleted successfully.",
-    });
-  } catch (error) {
-    console.error("Delete food error:", error.message);
-
-    res.status(500).json({
-      success: false,
-      message: "Could not delete food item.",
-    });
   }
-});
-
-export default router;
+}
