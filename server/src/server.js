@@ -7,6 +7,7 @@ import cors from "cors";
 import connectDB from "./config/db.js";
 import authRoutes from "./routes/authRoutes.js";
 import foodRoutes from "./routes/foodRoutes.js";
+
 import voiceRoutes from "./routes/voiceRoutes.js";
 import aiRoutes from "./routes/aiRoutes.js";
 
