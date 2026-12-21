@@ -148,7 +148,6 @@ router.put("/:id", async (req, res) => {
   }
 });
 
-// DELETE: Delete food
 router.delete("/:id", async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
