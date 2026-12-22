@@ -156,7 +156,6 @@ router.delete("/:id", async (req, res) => {
         message: "Invalid food item ID.",
       });
     }
-
     const food = await Food.findOneAndDelete({
       _id: req.params.id,
       user: req.user.id,
